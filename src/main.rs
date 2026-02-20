@@ -218,6 +218,9 @@ fn record_samples(pid: remoteprocess::Pid, config: &Config) -> Result<(), Error>
     let mut errors = 0;
     let mut intervals = 0;
     let mut samples = 0;
+    let mut late_samples = 0;
+    let mut total_late_ns: u64 = 0;
+    let start_time = std::time::Instant::now();
     println!();
 
     let running = Arc::new(AtomicBool::new(true));
@@ -231,6 +234,8 @@ fn record_samples(pid: remoteprocess::Pid, config: &Config) -> Result<(), Error>
 
     for mut sample in sampler {
         if let Some(delay) = sample.late {
+            late_samples += 1;
+            total_late_ns += delay.as_nanos() as u64;
             if delay > Duration::from_secs(1) {
                 if config.hide_progress {
                     // display a message if we're late, but don't spam the log
@@ -332,10 +337,14 @@ fn record_samples(pid: remoteprocess::Pid, config: &Config) -> Result<(), Error>
         output.write(&mut out_file)?;
     }
 
+    let elapsed = start_time.elapsed().as_secs_f64();
+    let rate = samples as f64 / elapsed;
+    let avg_late_us = if late_samples > 0 { total_late_ns / late_samples / 1000 } else { 0 };
+
     match config.format.as_ref().unwrap() {
         FileFormat::flamegraph => {
             println!(
-                "{lede}Wrote flamegraph data to '{filename}'. Samples: {samples} Errors: {errors}"
+                "{lede}Wrote flamegraph data to '{filename}'. Samples: {samples} Attempts: {intervals} Errors: {errors} Late: {late_samples} AvgLateUs: {avg_late_us} Elapsed: {elapsed:.2}s Rate: {rate:.1}Hz"
             );
             // open generated flame graph in the browser on OSX (theory being that on linux
             // you might be SSH'ed into a server somewhere and this isn't desired, but on
@@ -345,19 +354,19 @@ fn record_samples(pid: remoteprocess::Pid, config: &Config) -> Result<(), Error>
         }
         FileFormat::speedscope => {
             println!(
-                "{lede}Wrote speedscope file to '{filename}'. Samples: {samples} Errors: {errors}"
+                "{lede}Wrote speedscope file to '{filename}'. Samples: {samples} Attempts: {intervals} Errors: {errors} Late: {late_samples} AvgLateUs: {avg_late_us} Elapsed: {elapsed:.2}s Rate: {rate:.1}Hz"
             );
             println!("{lede}Visit https://www.speedscope.app/ to view");
         }
         FileFormat::raw => {
             println!(
-                "{lede}Wrote raw flamegraph data to '{filename}'. Samples: {samples} Errors: {errors}"
+                "{lede}Wrote raw flamegraph data to '{filename}'. Samples: {samples} Attempts: {intervals} Errors: {errors} Late: {late_samples} AvgLateUs: {avg_late_us} Elapsed: {elapsed:.2}s Rate: {rate:.1}Hz"
             );
             println!("{lede}You can use the flamegraph.pl script from https://github.com/brendangregg/flamegraph to generate a SVG");
         }
         FileFormat::chrometrace => {
             println!(
-                "{lede}Wrote chrome trace to '{filename}'. Samples: {samples} Errors: {errors}"
+                "{lede}Wrote chrome trace to '{filename}'. Samples: {samples} Attempts: {intervals} Errors: {errors} Late: {late_samples} AvgLateUs: {avg_late_us} Elapsed: {elapsed:.2}s Rate: {rate:.1}Hz"
             );
             println!("{lede}Visit chrome://tracing or https://ui.perfetto.dev/ to view");
         }
